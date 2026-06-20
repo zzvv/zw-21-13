@@ -11,11 +11,12 @@
       </el-table-column>
       <el-table-column prop="status" label="状态" width="90">
         <template #default="{ row }">
-          <el-tag :type="row.status === 'attended' ? 'success' : 'danger'" size="small">{{ row.status === 'attended' ? '出勤' : '缺勤' }}</el-tag>
+          <el-tag :type="getStatusType(row.status)" size="small">{{ getStatusText(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column prop="content" label="上课内容" />
       <el-table-column prop="homework" label="作业" />
+      <el-table-column prop="leave_reason" label="请假原因" />
       <el-table-column label="操作" width="140">
         <template #default="{ row }">
           <el-button size="small" text @click="openDialog(row)">编辑</el-button>
@@ -38,10 +39,12 @@
           <el-select v-model="form.status" style="width: 100%">
             <el-option label="出勤" value="attended" />
             <el-option label="缺勤" value="absent" />
+            <el-option label="请假" value="leave" />
           </el-select>
         </el-form-item>
         <el-form-item label="上课内容"><el-input v-model="form.content" type="textarea" :rows="2" /></el-form-item>
         <el-form-item label="作业"><el-input v-model="form.homework" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item label="请假原因"><el-input v-model="form.leave_reason" type="textarea" :rows="2" placeholder="选择请假状态时填写" /></el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -69,6 +72,20 @@ const activeEnrollments = computed(() => {
 function fmtDate(d) {
   if (!d) return '-'
   return d.split('T')[0]
+}
+
+function getStatusType(status) {
+  if (status === 'attended') return 'success'
+  if (status === 'absent') return 'danger'
+  if (status === 'leave') return 'warning'
+  return 'info'
+}
+
+function getStatusText(status) {
+  if (status === 'attended') return '出勤'
+  if (status === 'absent') return '缺勤'
+  if (status === 'leave') return '请假'
+  return '未上课'
 }
 
 async function load() {

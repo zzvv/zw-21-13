@@ -104,6 +104,7 @@ class LessonRecord(Base):
     status = Column(String(20), default='attended')
     content = Column(Text)
     homework = Column(Text)
+    leave_reason = Column(Text)
     created_at = Column(DateTime, default=datetime.now)
     enrollment = relationship('Enrollment')
 

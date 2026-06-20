@@ -70,6 +70,7 @@
             <el-table-column prop="scheduled_lessons" label="应上课" width="80" align="center" />
             <el-table-column prop="attended_lessons" label="出勤" width="80" align="center" />
             <el-table-column prop="absent_lessons" label="缺勤" width="80" align="center" />
+            <el-table-column prop="leave_lessons" label="请假" width="80" align="center" />
             <el-table-column prop="attendance_rate" label="出勤率" width="100" align="center">
               <template #default="{ row }">
                 <span :style="{ color: getRateColor(row.attendance_rate) }">{{ row.attendance_rate }}%</span>
@@ -131,6 +132,7 @@
           </el-table-column>
           <el-table-column prop="content" label="上课内容" />
           <el-table-column prop="homework" label="作业" width="120" />
+          <el-table-column prop="leave_reason" label="请假原因" />
         </el-table>
       </div>
       <template #footer>
@@ -175,12 +177,14 @@ function getRateColor(rate) {
 function getStatusType(status) {
   if (status === 'attended') return 'success'
   if (status === 'absent') return 'danger'
+  if (status === 'leave') return 'warning'
   return 'info'
 }
 
 function getStatusText(status) {
   if (status === 'attended') return '出勤'
   if (status === 'absent') return '缺勤'
+  if (status === 'leave') return '请假'
   return '未上课'
 }
 

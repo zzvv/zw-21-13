@@ -166,6 +166,7 @@ class LessonRecordOut(BaseModel):
     status: str
     content: Optional[str] = None
     homework: Optional[str] = None
+    leave_reason: Optional[str] = None
     created_at: datetime
     enrollment: Optional[EnrollmentOut] = None
     class Config:
@@ -177,6 +178,7 @@ class LessonRecordCreate(BaseModel):
     status: str = "attended"
     content: Optional[str] = None
     homework: Optional[str] = None
+    leave_reason: Optional[str] = None
 
 class ExamRecordOut(BaseModel):
     id: int

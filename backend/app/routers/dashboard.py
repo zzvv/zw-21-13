@@ -125,6 +125,13 @@ def attendance_stats(course_id: Optional[int] = None, month: Optional[int] = Non
                 .filter(LessonRecord.lesson_date <= month_end)\
                 .filter(LessonRecord.status == 'absent')\
                 .count()
+            
+            leave_count = db.query(LessonRecord)\
+                .filter(LessonRecord.enrollment_id == enrollment.id)\
+                .filter(LessonRecord.lesson_date >= month_start)\
+                .filter(LessonRecord.lesson_date <= month_end)\
+                .filter(LessonRecord.status == 'leave')\
+                .count()
 
             student_attendance[key] = {
                 "student_id": enrollment.student.id,
@@ -135,6 +142,7 @@ def attendance_stats(course_id: Optional[int] = None, month: Optional[int] = Non
                 "scheduled_lessons": scheduled_count,
                 "attended_lessons": attended_count,
                 "absent_lessons": absent_count,
+                "leave_lessons": leave_count,
                 "attendance_rate": round((attended_count / scheduled_count) * 100, 1) if scheduled_count > 0 else 0,
             }
 
@@ -214,6 +222,7 @@ def student_attendance_detail(student_id: int, month: Optional[int] = None, db: 
                 "status": record.status if record else 'pending',
                 "content": record.content if record else None,
                 "homework": record.homework if record else None,
+                "leave_reason": record.leave_reason if record else None,
                 "course_name": enrollment.course.name,
             })
 
