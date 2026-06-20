@@ -98,8 +98,9 @@ def attendance_stats(course_id: Optional[int] = None, month: Optional[int] = Non
         )
     elif current_user.role == 'teacher':
         teacher = db.query(Teacher).filter(Teacher.phone == current_user.phone).first()
-        if teacher:
-            enrollments_query = enrollments_query.filter(Course.teacher_id == teacher.id)
+        if not teacher:
+            return {"attendance": []}
+        enrollments_query = enrollments_query.filter(Course.teacher_id == teacher.id)
 
     enrollments = enrollments_query.all()
 
@@ -171,14 +172,15 @@ def student_attendance_detail(student_id: int, month: Optional[int] = None, db: 
             raise HTTPException(status_code=403, detail="无权查看该学员的出勤记录")
     elif current_user.role == 'teacher':
         teacher = db.query(Teacher).filter(Teacher.phone == current_user.phone).first()
-        if teacher:
-            has_access = db.query(Enrollment)\
-                .filter(Enrollment.student_id == student_id)\
-                .join(Course, Enrollment.course_id == Course.id)\
-                .filter(Course.teacher_id == teacher.id)\
-                .count() > 0
-            if not has_access:
-                raise HTTPException(status_code=403, detail="无权查看该学员的出勤记录")
+        if not teacher:
+            raise HTTPException(status_code=403, detail="未绑定有效教师资料，无法查看学员出勤记录")
+        has_access = db.query(Enrollment)\
+            .filter(Enrollment.student_id == student_id)\
+            .join(Course, Enrollment.course_id == Course.id)\
+            .filter(Course.teacher_id == teacher.id)\
+            .count() > 0
+        if not has_access:
+            raise HTTPException(status_code=403, detail="无权查看该学员的出勤记录")
 
     enrollments_query = db.query(Enrollment)\
         .filter(Enrollment.student_id == student_id)\
@@ -188,8 +190,7 @@ def student_attendance_detail(student_id: int, month: Optional[int] = None, db: 
 
     if current_user.role == 'teacher':
         teacher = db.query(Teacher).filter(Teacher.phone == current_user.phone).first()
-        if teacher:
-            enrollments_query = enrollments_query.filter(Course.teacher_id == teacher.id)
+        enrollments_query = enrollments_query.filter(Course.teacher_id == teacher.id)
 
     enrollments = enrollments_query.all()
 
