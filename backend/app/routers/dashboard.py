@@ -180,12 +180,18 @@ def student_attendance_detail(student_id: int, month: Optional[int] = None, db: 
             if not has_access:
                 raise HTTPException(status_code=403, detail="无权查看该学员的出勤记录")
 
-    enrollments = db.query(Enrollment)\
+    enrollments_query = db.query(Enrollment)\
         .filter(Enrollment.student_id == student_id)\
         .filter(Enrollment.status == 'active')\
         .join(Course, Enrollment.course_id == Course.id)\
-        .join(CourseSchedule, Enrollment.schedule_id == CourseSchedule.id)\
-        .all()
+        .join(CourseSchedule, Enrollment.schedule_id == CourseSchedule.id)
+
+    if current_user.role == 'teacher':
+        teacher = db.query(Teacher).filter(Teacher.phone == current_user.phone).first()
+        if teacher:
+            enrollments_query = enrollments_query.filter(Course.teacher_id == teacher.id)
+
+    enrollments = enrollments_query.all()
 
     all_records = []
     for enrollment in enrollments:
