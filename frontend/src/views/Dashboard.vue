@@ -67,7 +67,7 @@
               </template>
             </el-table-column>
             <el-table-column prop="parent_name" label="家长" width="100" />
-            <el-table-column prop="total_lessons" label="应上课" width="80" align="center" />
+            <el-table-column prop="scheduled_lessons" label="应上课" width="80" align="center" />
             <el-table-column prop="attended_lessons" label="出勤" width="80" align="center" />
             <el-table-column prop="absent_lessons" label="缺勤" width="80" align="center" />
             <el-table-column prop="attendance_rate" label="出勤率" width="100" align="center">
@@ -126,7 +126,7 @@
           </el-table-column>
           <el-table-column prop="status" label="状态" width="90">
             <template #default="{ row }">
-              <el-tag :type="row.status === 'attended' ? 'success' : 'danger'" size="small">{{ row.status === 'attended' ? '出勤' : '缺勤' }}</el-tag>
+              <el-tag :type="getStatusType(row.status)" size="small">{{ getStatusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="content" label="上课内容" />
@@ -170,6 +170,18 @@ function getRateColor(rate) {
   if (rate >= 90) return '#67c23a'
   if (rate >= 70) return '#e6a23c'
   return '#f56c6c'
+}
+
+function getStatusType(status) {
+  if (status === 'attended') return 'success'
+  if (status === 'absent') return 'danger'
+  return 'info'
+}
+
+function getStatusText(status) {
+  if (status === 'attended') return '出勤'
+  if (status === 'absent') return '缺勤'
+  return '未上课'
 }
 
 function initMonths() {

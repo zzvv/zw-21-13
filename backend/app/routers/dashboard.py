@@ -1,13 +1,33 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from datetime import datetime, date, timedelta
-from sqlalchemy import func, extract
+from sqlalchemy import func
 from typing import Optional, List
 from app.core.database import get_db
-from app.models.models import Student, Teacher, Course, Enrollment, LessonRecord, ExamRecord, Instrument, CourseSchedule
+from app.models.models import Student, Teacher, Course, Enrollment, LessonRecord, ExamRecord, Instrument, CourseSchedule, User
 from app.routers.auth import get_current_user
 
 router = APIRouter()
+
+
+def calculate_scheduled_lessons(schedule: CourseSchedule, month_start: date, month_end: date, enrollment_date: date) -> int:
+    schedule_start = max(schedule.start_date, month_start, enrollment_date)
+    if schedule.end_date:
+        schedule_end = min(schedule.end_date, month_end)
+    else:
+        schedule_end = month_end
+    
+    if schedule_start > schedule_end:
+        return 0
+    
+    count = 0
+    current_date = schedule_start
+    while current_date <= schedule_end:
+        if current_date.weekday() == schedule.weekday:
+            count += 1
+        current_date += timedelta(days=1)
+    
+    return count
 
 @router.get("")
 def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
@@ -52,7 +72,7 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
 
 
 @router.get("/attendance")
-def attendance_stats(course_id: Optional[int] = None, month: Optional[int] = None, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def attendance_stats(course_id: Optional[int] = None, month: Optional[int] = None, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     today = date.today()
     target_month = month if month else today.month
     target_year = today.year
@@ -63,55 +83,67 @@ def attendance_stats(course_id: Optional[int] = None, month: Optional[int] = Non
     else:
         month_end = date(target_year, target_month + 1, 1) - timedelta(days=1)
 
-    q = db.query(
-        Student.id.label('student_id'),
-        Student.name.label('student_name'),
-        Student.parent_name.label('parent_name'),
-        Course.id.label('course_id'),
-        Course.name.label('course_name'),
-        func.count(LessonRecord.id).label('total_lessons'),
-        func.sum(func.cast(LessonRecord.status == 'attended', func.Integer)).label('attended_lessons'),
-        func.sum(func.cast(LessonRecord.status == 'absent', func.Integer)).label('absent_lessons'),
-    ).outerjoin(Enrollment, Student.id == Enrollment.student_id)\
-     .outerjoin(Course, Enrollment.course_id == Course.id)\
-     .outerjoin(LessonRecord, Enrollment.id == LessonRecord.enrollment_id)\
-     .filter(Enrollment.status == 'active')
+    enrollments_query = db.query(Enrollment)\
+        .join(Course, Enrollment.course_id == Course.id)\
+        .join(CourseSchedule, Enrollment.schedule_id == CourseSchedule.id)\
+        .filter(Enrollment.status == 'active')\
+        .filter(CourseSchedule.is_active == True)
 
     if course_id:
-        q = q.filter(Course.id == course_id)
+        enrollments_query = enrollments_query.filter(Course.id == course_id)
 
-    q = q.filter(
-        (LessonRecord.lesson_date >= month_start) &
-        (LessonRecord.lesson_date <= month_end)
-    )
+    if current_user.role == 'parent':
+        enrollments_query = enrollments_query.filter(
+            Enrollment.student.has(parent_phone=current_user.phone)
+        )
+    elif current_user.role == 'teacher':
+        teacher = db.query(Teacher).filter(Teacher.phone == current_user.phone).first()
+        if teacher:
+            enrollments_query = enrollments_query.filter(Course.teacher_id == teacher.id)
 
-    q = q.group_by(Student.id, Student.name, Student.parent_name, Course.id, Course.name)\
-         .order_by(Course.name, Student.name)
+    enrollments = enrollments_query.all()
 
-    results = q.all()
+    student_attendance = {}
+    for enrollment in enrollments:
+        key = (enrollment.student_id, enrollment.course_id)
+        if key not in student_attendance:
+            schedule = enrollment.schedule
+            scheduled_count = calculate_scheduled_lessons(
+                schedule, month_start, month_end, enrollment.created_at.date()
+            )
+            
+            attended_count = db.query(LessonRecord)\
+                .filter(LessonRecord.enrollment_id == enrollment.id)\
+                .filter(LessonRecord.lesson_date >= month_start)\
+                .filter(LessonRecord.lesson_date <= month_end)\
+                .filter(LessonRecord.status == 'attended')\
+                .count()
+            
+            absent_count = db.query(LessonRecord)\
+                .filter(LessonRecord.enrollment_id == enrollment.id)\
+                .filter(LessonRecord.lesson_date >= month_start)\
+                .filter(LessonRecord.lesson_date <= month_end)\
+                .filter(LessonRecord.status == 'absent')\
+                .count()
 
-    attendance_list = []
-    for row in results:
-        total = row.total_lessons or 0
-        attended = row.attended_lessons or 0
-        rate = round((attended / total) * 100, 1) if total > 0 else 0
-        attendance_list.append({
-            "student_id": row.student_id,
-            "student_name": row.student_name,
-            "parent_name": row.parent_name,
-            "course_id": row.course_id,
-            "course_name": row.course_name,
-            "total_lessons": total,
-            "attended_lessons": attended,
-            "absent_lessons": row.absent_lessons or 0,
-            "attendance_rate": rate,
-        })
+            student_attendance[key] = {
+                "student_id": enrollment.student.id,
+                "student_name": enrollment.student.name,
+                "parent_name": enrollment.student.parent_name,
+                "course_id": enrollment.course.id,
+                "course_name": enrollment.course.name,
+                "scheduled_lessons": scheduled_count,
+                "attended_lessons": attended_count,
+                "absent_lessons": absent_count,
+                "attendance_rate": round((attended_count / scheduled_count) * 100, 1) if scheduled_count > 0 else 0,
+            }
 
+    attendance_list = sorted(student_attendance.values(), key=lambda x: (x['course_name'], x['student_name']))
     return {"attendance": attendance_list}
 
 
 @router.get("/attendance/{student_id}")
-def student_attendance_detail(student_id: int, month: Optional[int] = None, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def student_attendance_detail(student_id: int, month: Optional[int] = None, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     today = date.today()
     target_month = month if month else today.month
     target_year = today.year
@@ -124,35 +156,68 @@ def student_attendance_detail(student_id: int, month: Optional[int] = None, db: 
 
     student = db.query(Student).filter(Student.id == student_id).first()
     if not student:
-        return {"error": "学员不存在"}
+        raise HTTPException(status_code=404, detail="学员不存在")
 
-    records = db.query(
-        LessonRecord.id,
-        LessonRecord.lesson_date,
-        LessonRecord.status,
-        LessonRecord.content,
-        LessonRecord.homework,
-        Course.name.label('course_name'),
-    ).join(Enrollment, LessonRecord.enrollment_id == Enrollment.id)\
-     .join(Course, Enrollment.course_id == Course.id)\
-     .filter(
-        Enrollment.student_id == student_id,
-        LessonRecord.lesson_date >= month_start,
-        LessonRecord.lesson_date <= month_end
-    )\
-     .order_by(LessonRecord.lesson_date.desc())\
-     .all()
+    if current_user.role == 'parent':
+        if student.parent_phone != current_user.phone:
+            raise HTTPException(status_code=403, detail="无权查看该学员的出勤记录")
+    elif current_user.role == 'teacher':
+        teacher = db.query(Teacher).filter(Teacher.phone == current_user.phone).first()
+        if teacher:
+            has_access = db.query(Enrollment)\
+                .filter(Enrollment.student_id == student_id)\
+                .join(Course, Enrollment.course_id == Course.id)\
+                .filter(Course.teacher_id == teacher.id)\
+                .count() > 0
+            if not has_access:
+                raise HTTPException(status_code=403, detail="无权查看该学员的出勤记录")
 
-    record_list = []
-    for r in records:
-        record_list.append({
-            "id": r.id,
-            "lesson_date": r.lesson_date,
-            "status": r.status,
-            "content": r.content,
-            "homework": r.homework,
-            "course_name": r.course_name,
-        })
+    enrollments = db.query(Enrollment)\
+        .filter(Enrollment.student_id == student_id)\
+        .filter(Enrollment.status == 'active')\
+        .join(Course, Enrollment.course_id == Course.id)\
+        .join(CourseSchedule, Enrollment.schedule_id == CourseSchedule.id)\
+        .all()
+
+    all_records = []
+    for enrollment in enrollments:
+        schedule = enrollment.schedule
+        schedule_start = max(schedule.start_date, month_start, enrollment.created_at.date())
+        if schedule.end_date:
+            schedule_end = min(schedule.end_date, month_end)
+        else:
+            schedule_end = month_end
+
+        if schedule_start > schedule_end:
+            continue
+
+        lesson_dates = []
+        current_date = schedule_start
+        while current_date <= schedule_end:
+            if current_date.weekday() == schedule.weekday:
+                lesson_dates.append(current_date)
+            current_date += timedelta(days=1)
+
+        lesson_records = db.query(LessonRecord)\
+            .filter(LessonRecord.enrollment_id == enrollment.id)\
+            .filter(LessonRecord.lesson_date >= month_start)\
+            .filter(LessonRecord.lesson_date <= month_end)\
+            .all()
+
+        record_map = {r.lesson_date: r for r in lesson_records}
+
+        for lesson_date in lesson_dates:
+            record = record_map.get(lesson_date)
+            all_records.append({
+                "id": record.id if record else None,
+                "lesson_date": lesson_date,
+                "status": record.status if record else 'pending',
+                "content": record.content if record else None,
+                "homework": record.homework if record else None,
+                "course_name": enrollment.course.name,
+            })
+
+    all_records.sort(key=lambda x: x['lesson_date'], reverse=True)
 
     return {
         "student": {
@@ -160,5 +225,5 @@ def student_attendance_detail(student_id: int, month: Optional[int] = None, db: 
             "name": student.name,
             "parent_name": student.parent_name,
         },
-        "records": record_list,
+        "records": all_records,
     }
